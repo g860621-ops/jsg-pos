@@ -22,7 +22,7 @@
           今日實收：<span class="font-bold text-amber-200" id="statRevenue">$0</span>
         </div>
         <div class="bg-amber-800 px-3 py-1 rounded-lg">
-          已完成：<span class="font-bold" id="statCount">0</span> 單
+          已收單：<span class="font-bold" id="statCount">0</span> 單
         </div>
         <button onclick="openStatsModal()" class="bg-amber-600 hover:bg-amber-500 px-3 py-1.5 rounded-lg font-medium transition">
           帳目 / 匯出
@@ -32,7 +32,7 @@
   </header>
 
   <main class="max-w-6xl mx-auto p-3 md:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-    <!-- 左側：品項區 + 待付款暫存區 -->
+    <!-- 左側：品項區 + 待製作/待付款出餐看板 -->
     <section class="lg:col-span-7 flex flex-col gap-4">
       <!-- 品項按鈕 -->
       <div class="bg-white rounded-2xl shadow-sm border border-amber-200 p-4">
@@ -45,16 +45,17 @@
         <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
       </div>
 
-      <!-- 未結帳（待付款）暫存清單 -->
-      <div class="bg-white rounded-2xl shadow-sm border border-orange-300 p-4">
+      <!-- 出餐看板（依時間由先到後排序） -->
+      <div class="bg-white rounded-2xl shadow-sm border border-amber-300 p-4">
         <div class="flex items-center justify-between mb-3">
-          <h2 class="font-bold text-orange-700 flex items-center gap-2">
-            待付款（客人先去逛）
-            <span id="pendingBadge" class="bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded-full">0 單</span>
+          <h2 class="font-bold text-amber-900 flex items-center gap-2">
+            待製作 / 待出餐看板（依時間順序）
+            <span id="queueBadge" class="bg-amber-100 text-amber-900 text-xs px-2 py-0.5 rounded-full">0 單</span>
           </h2>
+          <span class="text-xs text-stone-400">做好按「製作完成」即收進帳目</span>
         </div>
-        <div id="pendingList" class="space-y-2 text-sm text-stone-500">
-          目前沒有待付款的訂單
+        <div id="queueList" class="space-y-2.5 text-sm text-stone-500">
+          目前沒有待製作的訂單
         </div>
       </div>
     </section>
@@ -107,14 +108,14 @@
         <div class="space-y-2">
           <div class="grid grid-cols-2 gap-2">
             <button onclick="checkout('cash')" class="bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white font-bold py-3 rounded-xl shadow-sm transition">
-              現金結帳
+              現金結帳（進看板）
             </button>
             <button onclick="checkout('linepay')" class="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold py-3 rounded-xl shadow-sm transition">
-              LINE Pay / 預訂
+              LINE Pay（進看板）
             </button>
           </div>
           <button onclick="saveAsPending()" class="w-full bg-orange-100 hover:bg-orange-200 text-orange-800 font-bold py-2.5 rounded-xl border border-orange-300 transition">
-            暫存（未結帳・先烤）
+            先去逛（未結帳・進看板）
           </button>
         </div>
       </div>
@@ -219,9 +220,9 @@
 
     let products = JSON.parse(localStorage.getItem(STORAGE_KEYS.products)) || DEFAULT_PRODUCTS;
     let orders = JSON.parse(localStorage.getItem(STORAGE_KEYS.orders)) || [];
-    let cart = []; // [{ id, name, price, qty, chocG, custard }]
+    let cart = [];
     let partnerDiscountApplied = false;
-    let customAdjustment = null; // { mode: 'discount'|'override', amount: number, reason: string }
+    let customAdjustment = null;
 
     function saveData() {
       localStorage.setItem(STORAGE_KEYS.products, JSON.stringify(products));
@@ -233,7 +234,7 @@
       document.getElementById('todayDate').textContent = now.toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
       renderProducts();
       renderCart();
-      renderPending();
+      renderQueue();
       updateTopStats();
     }
 
@@ -399,6 +400,7 @@
       const now = new Date();
       const order = {
         id: 'ORD-' + now.getTime().toString().slice(-6),
+        createdAt: now.getTime(),
         time: now.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }),
         items: cart.map(i => ({ ...i })),
         subtotal,
@@ -407,13 +409,14 @@
         note,
         status, // 'paid' | 'pending' | 'voided'
         method, // 'cash' | 'linepay' | 'unpaid'
+        made: false, // 尚未製作完成，會停留在出餐看板
         partnerDiscount: partnerDiscountApplied,
         customAdjustment: customAdjustment ? { ...customAdjustment } : null
       };
       orders.unshift(order);
       saveData();
       clearCart();
-      renderPending();
+      renderQueue();
       updateTopStats();
     }
 
@@ -431,7 +434,20 @@
       order.status = 'paid';
       order.method = method;
       saveData();
-      renderPending();
+      renderQueue();
+      updateTopStats();
+    }
+
+    function markOrderDone(orderId) {
+      const order = orders.find(o => o.id === orderId);
+      if (!order) return;
+      if (order.status === 'pending') {
+        alert('這筆訂單還沒付款喔！請先點「現金已付」或「LINE已付」再出餐。');
+        return;
+      }
+      order.made = true;
+      saveData();
+      renderQueue();
       updateTopStats();
     }
 
@@ -443,8 +459,11 @@
       order.method = newMethod;
       order.note = order.note ? `${order.note}・已於${nowTime}改${label}` : `已於${nowTime}改${label}`;
       saveData();
+      renderQueue();
       updateTopStats();
-      openStatsModal();
+      if (!document.getElementById('statsModal').classList.contains('hidden')) {
+        openStatsModal();
+      }
     }
 
     function editOrder(orderId) {
@@ -457,6 +476,7 @@
         return;
       }
       order.status = 'voided';
+      order.made = true;
       const nowTime = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
       order.note = order.note ? `${order.note}・${nowTime}改單作廢` : `${nowTime}改單作廢`;
 
@@ -466,7 +486,7 @@
 
       saveData();
       renderCart();
-      renderPending();
+      renderQueue();
       updateTopStats();
       closeModal('statsModal');
     }
@@ -476,35 +496,63 @@
       const order = orders.find(o => o.id === orderId);
       if (!order) return;
       order.status = 'voided';
+      order.made = true;
       saveData();
-      renderPending();
+      renderQueue();
       updateTopStats();
       if (!document.getElementById('statsModal').classList.contains('hidden')) {
         openStatsModal();
       }
     }
 
-    function renderPending() {
-      const pendingOrders = orders.filter(o => o.status === 'pending');
-      document.getElementById('pendingBadge').textContent = `${pendingOrders.length} 單`;
-      const list = document.getElementById('pendingList');
-      if (pendingOrders.length === 0) {
-        list.innerHTML = '<div class="text-sm text-stone-400">目前沒有待付款的訂單</div>';
+    function renderQueue() {
+      // 尚未作廢且尚未製作完成的訂單，依時間「由早到晚」排序
+      const queueOrders = orders
+        .filter(o => o.status !== 'voided' && !o.made)
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+      document.getElementById('queueBadge').textContent = `${queueOrders.length} 單`;
+      const list = document.getElementById('queueList');
+      if (queueOrders.length === 0) {
+        list.innerHTML = '<div class="text-sm text-stone-400 py-4 text-center">目前沒有待製作的訂單</div>';
         return;
       }
-      list.innerHTML = pendingOrders.map(o => {
-        const summary = o.items.map(i => `${i.name}x${i.qty}`).join('、');
+      list.innerHTML = queueOrders.map((o, idx) => {
+        const summary = o.items.map(i => `${i.name} × ${i.qty}`).join('、');
+        const isPending = o.status === 'pending';
+        const cardStyle = isPending
+          ? 'bg-orange-50 border-orange-300'
+          : (o.method === 'linepay' ? 'bg-emerald-50/70 border-emerald-300' : 'bg-amber-50/80 border-amber-300');
+        const badge = isPending
+          ? `<span class="text-xs font-bold bg-orange-200 text-orange-900 px-2 py-0.5 rounded-full">未付款</span>`
+          : (o.method === 'linepay'
+              ? `<span class="text-xs font-bold bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded-full">已付・LINE</span>`
+              : `<span class="text-xs font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">已付・現金</span>`);
+
         return `
-          <div class="bg-orange-50 border border-orange-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="${cardStyle} border-2 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="font-bold text-stone-800">${o.time}｜${summary}</div>
-              <div class="text-xs text-orange-700 font-bold">待收 $${o.total} ${o.note ? `(${o.note})` : ''}</div>
+              <div class="flex items-center gap-2 mb-0.5">
+                <span class="text-xs font-bold text-stone-500">#${idx + 1}</span>
+                <span class="text-xs text-stone-600 font-medium">${o.time}</span>
+                ${badge}
+              </div>
+              <div class="font-bold text-base text-stone-800">${summary}</div>
+              <div class="text-xs text-stone-600 mt-0.5">
+                $${o.total}${o.note ? `・${o.note}` : ''}
+              </div>
             </div>
-            <div class="flex flex-wrap gap-1.5">
-              <button onclick="settlePending('${o.id}', 'cash')" class="text-xs bg-amber-700 text-white px-2.5 py-1.5 rounded-lg font-bold">現金已付</button>
-              <button onclick="settlePending('${o.id}', 'linepay')" class="text-xs bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg font-bold">LINE已付</button>
-              <button onclick="editOrder('${o.id}')" class="text-xs bg-sky-100 text-sky-800 border border-sky-200 px-2 py-1.5 rounded-lg font-medium">改單</button>
-              <button onclick="voidOrder('${o.id}')" class="text-xs bg-white text-red-600 border border-red-200 px-2 py-1.5 rounded-lg">作廢</button>
+            <div class="flex flex-wrap gap-1.5 items-center">
+              ${isPending ? `
+                <button onclick="settlePending('${o.id}', 'cash')" class="text-xs bg-amber-700 hover:bg-amber-800 text-white px-2.5 py-2 rounded-lg font-bold">現金已付</button>
+                <button onclick="settlePending('${o.id}', 'linepay')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-2 rounded-lg font-bold">LINE已付</button>
+              ` : `
+                <button onclick="markOrderDone('${o.id}')" class="text-sm bg-stone-800 hover:bg-black text-white px-3.5 py-2 rounded-lg font-bold shadow-sm">
+                  ✓ 製作完成
+                </button>
+              `}
+              <button onclick="editOrder('${o.id}')" class="text-xs bg-white text-sky-800 border border-sky-200 px-2 py-2 rounded-lg font-medium">改單</button>
+              <button onclick="voidOrder('${o.id}')" class="text-xs bg-white text-red-600 border border-red-200 px-2 py-2 rounded-lg">作廢</button>
             </div>
           </div>
         `;
@@ -568,7 +616,8 @@
       } else {
         list.innerHTML = orders.map(o => {
           const summary = o.items.map(i => `${i.name}x${i.qty}`).join('、');
-          const statusLabel = o.status === 'paid' ? (o.method === 'cash' ? '現金' : 'LINE Pay') : (o.status === 'pending' ? '待付款' : '已作廢');
+          const payText = o.status === 'paid' ? (o.method === 'cash' ? '現金' : 'LINE Pay') : (o.status === 'pending' ? '待付款' : '已作廢');
+          const madeText = o.status === 'voided' ? '' : (o.made ? '・已出餐' : '・待製作');
           const cls = o.status === 'voided' ? 'opacity-40 line-through' : '';
           const switchBtn = o.status === 'paid'
             ? (o.method === 'cash'
@@ -579,7 +628,7 @@
             <div class="p-3 flex flex-wrap items-center justify-between gap-2 ${cls}">
               <div>
                 <div class="font-bold text-stone-800">${o.time}｜${summary}</div>
-                <div class="text-xs text-stone-500">${statusLabel}${o.note ? `・${o.note}` : ''}</div>
+                <div class="text-xs text-stone-500">${payText}${madeText}${o.note ? `・${o.note}` : ''}</div>
               </div>
               <div class="flex items-center gap-2.5">
                 <div class="font-bold text-stone-800">$${o.total}</div>
@@ -597,10 +646,11 @@
     }
 
     function exportCSV() {
-      const headers = ['單號', '時間', '狀態', '付款方式', '品項明細', '原價', '折抵', '實收', '備註'];
+      const headers = ['單號', '時間', '出餐狀態', '付款狀態', '付款方式', '品項明細', '原價', '折抵', '實收', '備註'];
       const rows = orders.map(o => [
         o.id,
         o.time,
+        o.status === 'voided' ? '已作廢' : (o.made ? '已出餐' : '待製作'),
         o.status === 'paid' ? '已結帳' : (o.status === 'pending' ? '未結帳' : '已作廢'),
         o.method === 'cash' ? '現金' : (o.method === 'linepay' ? 'LINE Pay' : '未付'),
         o.items.map(i => `${i.name}x${i.qty}`).join(' / '),
@@ -623,7 +673,7 @@
       if (!confirm('確定要清除今日所有訂單紀錄嗎？（建議先匯出 CSV 備份）')) return;
       orders = [];
       saveData();
-      renderPending();
+      renderQueue();
       updateTopStats();
       openStatsModal();
     }
