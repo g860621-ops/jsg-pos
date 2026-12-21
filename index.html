@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>精神食光研究室｜攤位簡易 POS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body class="bg-amber-50 text-stone-800 min-h-screen font-sans">
+  <!-- 頂部資訊列 -->
+  <header class="bg-amber-900 text-amber-50 px-4 py-3 shadow-md sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h1 class="text-lg font-bold tracking-wide">精神食光研究室 POS</h1>
+        <p class="text-xs text-amber-200" id="todayDate"></p>
+      </div>
+      <div class="flex items-center gap-3 text-sm">
+        <div class="bg-amber-800 px-3 py-1 rounded-lg">
+          今日實收：<span class="font-bold text-amber-200" id="statRevenue">$0</span>
+        </div>
+        <div class="bg-amber-800 px-3 py-1 rounded-lg">
+          已完成：<span class="font-bold" id="statCount">0</span> 單
+        </div>
+        <button onclick="openStatsModal()" class="bg-amber-600 hover:bg-amber-500 px-3 py-1.5 rounded-lg font-medium transition">
+          帳目 / 匯出
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-3 md:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- 左側：品項區 + 待付款暫存區 -->
+    <section class="lg:col-span-7 flex flex-col gap-4">
+      <!-- 品項按鈕 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-amber-200 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-stone-700">點餐品項</h2>
+          <button onclick="openAddProductModal()" class="text-sm bg-stone-100 hover:bg-stone-200 text-stone-700 px-3 py-1 rounded-lg font-medium transition">
+            ＋ 新增品項
+          </button>
+        </div>
+        <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- 未結帳（待付款）暫存清單 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-orange-300 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-orange-700 flex items-center gap-2">
+            待付款（客人先去逛）
+            <span id="pendingBadge" class="bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded-full">0 單</span>
+          </h2>
+        </div>
+        <div id="pendingList" class="space-y-2 text-sm text-stone-500">
+          目前沒有待付款的訂單
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側：購物車與結帳區 -->
+    <section class="lg:col-span-5">
+      <div class="bg-white rounded-2xl shadow-sm border border-amber-200 p-4 sticky top-20">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-stone-700">當前點單</h2>
+          <button onclick="clearCart()" class="text-xs text-stone-500 hover:text-red-600">清空</button>
+        </div>
+
+        <!-- 購物車明細 -->
+        <div id="cartItems" class="min-h-[120px] max-h-[260px] overflow-y-auto divide-y divide-stone-100 mb-3">
+          <p class="text-sm text-stone-400 py-8 text-center">請點擊左側品項開始點餐</p>
+        </div>
+
+        <!-- 優惠與臨時變價 -->
+        <div class="bg-amber-50/70 rounded-xl p-3 mb-3 space-y-2 border border-amber-100">
+          <div class="flex flex-wrap gap-2">
+            <button id="btnPartnerDiscount" onclick="togglePartnerDiscount()"
+              class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100">
+              特約商家（原味折 $5）
+            </button>
+            <button onclick="openCustomPriceModal()"
+              class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-stone-300 text-stone-700 hover:bg-stone-100">
+              臨時改價 / 出清
+            </button>
+          </div>
+          <div id="discountInfo" class="text-xs text-emerald-700 font-medium hidden"></div>
+        </div>
+
+        <!-- 金額總計 -->
+        <div class="border-t border-stone-200 pt-3 mb-3 space-y-1">
+          <div class="flex justify-between text-sm text-stone-500">
+            <span>原價小計</span>
+            <span id="cartSubtotal">$0</span>
+          </div>
+          <div class="flex justify-between text-sm text-emerald-600 hidden" id="cartDiscountRow">
+            <span>優惠折抵</span>
+            <span id="cartDiscount">-$0</span>
+          </div>
+          <div class="flex justify-between items-baseline text-lg font-bold text-stone-800">
+            <span>應收金額</span>
+            <span class="text-2xl text-amber-800" id="cartTotal">$0</span>
+          </div>
+        </div>
+
+        <!-- 付款方式與操作 -->
+        <div class="space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="checkout('cash')" class="bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white font-bold py-3 rounded-xl shadow-sm transition">
+              現金結帳
+            </button>
+            <button onclick="checkout('linepay')" class="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold py-3 rounded-xl shadow-sm transition">
+              LINE Pay / 預訂
+            </button>
+          </div>
+          <button onclick="saveAsPending()" class="w-full bg-orange-100 hover:bg-orange-200 text-orange-800 font-bold py-2.5 rounded-xl border border-orange-300 transition">
+            暫存（未結帳・先烤）
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 臨時改價 Modal -->
+  <div id="customPriceModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+      <h3 class="font-bold text-lg text-stone-800">臨時改價 / 出清優惠</h3>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-stone-600 mb-1">折抵方式</label>
+          <select id="customMode" class="w-full border rounded-lg px-3 py-2">
+            <option value="discount">輸入要折多少錢（元）</option>
+            <option value="override">直接改成這單總金額（元）</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-stone-600 mb-1">金額</label>
+          <input id="customAmount" type="number" min="0" placeholder="例如：10 或 50" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-stone-600 mb-1">原因備註（選填）</label>
+          <input id="customReason" type="text" placeholder="例如：晚鳥出清、初訪優惠" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+      </div>
+      <div class="flex gap-2 justify-end pt-2">
+        <button onclick="clearCustomDiscount()" class="px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg mr-auto">移除</button>
+        <button onclick="closeModal('customPriceModal')" class="px-4 py-2 text-sm bg-stone-100 rounded-lg">取消</button>
+        <button onclick="applyCustomDiscount()" class="px-4 py-2 text-sm bg-amber-700 text-white font-bold rounded-lg">套用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增品項 Modal -->
+  <div id="addProductModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+      <h3 class="font-bold text-lg text-stone-800">新增品項</h3>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-stone-600 mb-1">品項名稱</label>
+          <input id="newProdName" type="text" placeholder="例如：古早味紅茶" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-stone-600 mb-1">售價（元）</label>
+          <input id="newProdPrice" type="number" min="0" placeholder="例如：30" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-stone-600 mb-1">巧克力用量 (g)</label>
+            <input id="newProdChoc" type="number" min="0" value="0" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-stone-600 mb-1">卡士達份數</label>
+            <input id="newProdCustard" type="number" step="0.5" min="0" value="0" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2 justify-end pt-2">
+        <button onclick="closeModal('addProductModal')" class="px-4 py-2 text-sm bg-stone-100 rounded-lg">取消</button>
+        <button onclick="addProduct()" class="px-4 py-2 text-sm bg-amber-700 text-white font-bold rounded-lg">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 帳目與匯出 Modal -->
+  <div id="statsModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-lg text-stone-800">今日帳目與耗材統計</h3>
+        <button onclick="closeModal('statsModal')" class="text-stone-500 hover:text-stone-800 text-xl leading-none">×</button>
+      </div>
+      <div id="statsSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 text-sm"></div>
+      <div class="flex-1 overflow-y-auto border rounded-xl divide-y text-sm mb-4" id="orderHistoryList"></div>
+      <div class="flex flex-wrap gap-2 justify-between items-center">
+        <button onclick="resetTodayData()" class="px-3 py-2 text-xs text-red-600 hover:bg-red-50 rounded-lg border border-red-200">
+          清除今日紀錄
+        </button>
+        <div class="flex gap-2">
+          <button onclick="exportCSV()" class="px-4 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg">
+            匯出 CSV（Excel 可開）
+          </button>
+          <button onclick="closeModal('statsModal')" class="px-4 py-2 text-sm bg-stone-100 rounded-lg">關閉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEYS = {
+      products: 'jsg_pos_products_v2',
+      orders: 'jsg_pos_orders_v2'
+    };
+
+    const DEFAULT_PRODUCTS = [
+      { id: 'orig', name: '原味', price: 50, chocG: 0, custard: 0, color: 'bg-amber-50 border-amber-300' },
+      { id: 'choc', name: '巧克力', price: 65, chocG: 40, custard: 0, color: 'bg-stone-100 border-stone-400' },
+      { id: 'custard', name: '卡士達', price: 65, chocG: 0, custard: 1, color: 'bg-yellow-50 border-yellow-400' },
+      { id: 'mix', name: '綜合', price: 65, chocG: 20, custard: 0.5, color: 'bg-orange-50 border-orange-400' }
+    ];
+
+    let products = JSON.parse(localStorage.getItem(STORAGE_KEYS.products)) || DEFAULT_PRODUCTS;
+    let orders = JSON.parse(localStorage.getItem(STORAGE_KEYS.orders)) || [];
+    let cart = []; // [{ id, name, price, qty, chocG, custard }]
+    let partnerDiscountApplied = false;
+    let customAdjustment = null; // { mode: 'discount'|'override', amount: number, reason: string }
+
+    function saveData() {
+      localStorage.setItem(STORAGE_KEYS.products, JSON.stringify(products));
+      localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+    }
+
+    function init() {
+      const now = new Date();
+      document.getElementById('todayDate').textContent = now.toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
+      renderProducts();
+      renderCart();
+      renderPending();
+      updateTopStats();
+    }
+
+    function renderProducts() {
+      const grid = document.getElementById('productGrid');
+      grid.innerHTML = products.map(p => `
+        <button onclick="addToCart('${p.id}')"
+          class="${p.color || 'bg-white border-amber-200'} border-2 rounded-2xl p-4 text-left hover:brightness-95 active:scale-[0.97] transition shadow-sm flex flex-col justify-between min-h-[88px]">
+          <div class="font-bold text-lg text-stone-800">${p.name}</div>
+          <div class="text-amber-800 font-bold text-base mt-1">$${p.price}</div>
+        </button>
+      `).join('');
+    }
+
+    function addToCart(productId) {
+      const prod = products.find(p => p.id === productId);
+      if (!prod) return;
+      const existing = cart.find(item => item.id === productId);
+      if (existing) {
+        existing.qty += 1;
+      } else {
+        cart.push({ ...prod, qty: 1 });
+      }
+      renderCart();
+    }
+
+    function updateQty(productId, delta) {
+      const idx = cart.findIndex(item => item.id === productId);
+      if (idx === -1) return;
+      cart[idx].qty += delta;
+      if (cart[idx].qty <= 0) cart.splice(idx, 1);
+      if (partnerDiscountApplied && !cart.some(i => i.id === 'orig')) {
+        partnerDiscountApplied = false;
+      }
+      renderCart();
+    }
+
+    function clearCart() {
+      cart = [];
+      partnerDiscountApplied = false;
+      customAdjustment = null;
+      renderCart();
+    }
+
+    function togglePartnerDiscount() {
+      const hasOrig = cart.some(i => i.id === 'orig');
+      if (!partnerDiscountApplied && !hasOrig) {
+        alert('這筆訂單裡面沒有「原味」，無法套用特約商家優惠（限一人一天一單原味折 5 元）。');
+        return;
+      }
+      partnerDiscountApplied = !partnerDiscountApplied;
+      renderCart();
+    }
+
+    function openCustomPriceModal() {
+      if (cart.length === 0) {
+        alert('請先點選品項再設定臨時改價。');
+        return;
+      }
+      document.getElementById('customMode').value = customAdjustment ? customAdjustment.mode : 'discount';
+      document.getElementById('customAmount').value = customAdjustment ? customAdjustment.amount : '';
+      document.getElementById('customReason').value = customAdjustment ? customAdjustment.reason : '';
+      showModal('customPriceModal');
+    }
+
+    function applyCustomDiscount() {
+      const mode = document.getElementById('customMode').value;
+      const amount = Number(document.getElementById('customAmount').value);
+      const reason = document.getElementById('customReason').value.trim();
+      if (isNaN(amount) || amount < 0) {
+        alert('請輸入正確的金額數字');
+        return;
+      }
+      customAdjustment = { mode, amount, reason: reason || (mode === 'override' ? '臨時改價' : '臨時折價') };
+      closeModal('customPriceModal');
+      renderCart();
+    }
+
+    function clearCustomDiscount() {
+      customAdjustment = null;
+      closeModal('customPriceModal');
+      renderCart();
+    }
+
+    function calculateTotals() {
+      const subtotal = cart.reduce((sum, i) => sum + i.price * i.qty, 0);
+      let discount = 0;
+      const notes = [];
+
+      if (partnerDiscountApplied && cart.some(i => i.id === 'orig')) {
+        discount += 5;
+        notes.push('特約商家(原味-5)');
+      }
+
+      if (customAdjustment) {
+        if (customAdjustment.mode === 'discount') {
+          discount += customAdjustment.amount;
+          notes.push(`${customAdjustment.reason}(-${customAdjustment.amount})`);
+        } else if (customAdjustment.mode === 'override') {
+          discount = subtotal - customAdjustment.amount;
+          notes.push(`${customAdjustment.reason}(改價$${customAdjustment.amount})`);
+        }
+      }
+
+      const total = Math.max(0, subtotal - discount);
+      return { subtotal, discount: subtotal - total, total, note: notes.join('、') };
+    }
+
+    function renderCart() {
+      const container = document.getElementById('cartItems');
+      if (cart.length === 0) {
+        container.innerHTML = '<p class="text-sm text-stone-400 py-8 text-center">請點擊左側品項開始點餐</p>';
+      } else {
+        container.innerHTML = cart.map(item => `
+          <div class="flex items-center justify-between py-2 gap-2">
+            <div>
+              <div class="font-bold text-stone-800">${item.name}</div>
+              <div class="text-xs text-stone-500">$${item.price} / 份</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="updateQty('${item.id}', -1)" class="w-8 h-8 rounded-lg bg-stone-100 hover:bg-stone-200 font-bold text-lg">−</button>
+              <span class="w-6 text-center font-bold">${item.qty}</span>
+              <button onclick="updateQty('${item.id}', 1)" class="w-8 h-8 rounded-lg bg-amber-100 hover:bg-amber-200 font-bold text-lg text-amber-900">＋</button>
+              <div class="w-12 text-right font-bold text-stone-700">$${item.price * item.qty}</div>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      const { subtotal, discount, total, note } = calculateTotals();
+      document.getElementById('cartSubtotal').textContent = `$${subtotal}`;
+      document.getElementById('cartTotal').textContent = `$${total}`;
+      const discountRow = document.getElementById('cartDiscountRow');
+      if (discount > 0) {
+        discountRow.classList.remove('hidden');
+        document.getElementById('cartDiscount').textContent = `-$${discount}`;
+      } else {
+        discountRow.classList.add('hidden');
+      }
+
+      const btnPartner = document.getElementById('btnPartnerDiscount');
+      if (partnerDiscountApplied) {
+        btnPartner.className = 'text-xs px-3 py-1.5 rounded-lg border font-bold transition bg-emerald-600 border-emerald-700 text-white';
+      } else {
+        btnPartner.className = 'text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100';
+      }
+
+      const info = document.getElementById('discountInfo');
+      if (note) {
+        info.textContent = `已套用：${note}`;
+        info.classList.remove('hidden');
+      } else {
+        info.classList.add('hidden');
+      }
+    }
+
+    function createOrder(status, method) {
+      if (cart.length === 0) {
+        alert('購物車是空的！');
+        return;
+      }
+      const { subtotal, discount, total, note } = calculateTotals();
+      const now = new Date();
+      const order = {
+        id: 'ORD-' + now.getTime().toString().slice(-6),
+        time: now.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }),
+        items: cart.map(i => ({ ...i })),
+        subtotal,
+        discount,
+        total,
+        note,
+        status, // 'paid' | 'pending' | 'voided'
+        method, // 'cash' | 'linepay' | 'unpaid'
+        partnerDiscount: partnerDiscountApplied,
+        customAdjustment: customAdjustment ? { ...customAdjustment } : null
+      };
+      orders.unshift(order);
+      saveData();
+      clearCart();
+      renderPending();
+      updateTopStats();
+    }
+
+    function checkout(method) {
+      createOrder('paid', method);
+    }
+
+    function saveAsPending() {
+      createOrder('pending', 'unpaid');
+    }
+
+    function settlePending(orderId, method) {
+      const order = orders.find(o => o.id === orderId);
+      if (!order) return;
+      order.status = 'paid';
+      order.method = method;
+      saveData();
+      renderPending();
+      updateTopStats();
+    }
+
+    function switchPaymentMethod(orderId, newMethod) {
+      const order = orders.find(o => o.id === orderId);
+      if (!order || order.status !== 'paid') return;
+      const nowTime = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
+      const label = newMethod === 'cash' ? '現金' : 'LINE Pay';
+      order.method = newMethod;
+      order.note = order.note ? `${order.note}・已於${nowTime}改${label}` : `已於${nowTime}改${label}`;
+      saveData();
+      updateTopStats();
+      openStatsModal();
+    }
+
+    function editOrder(orderId) {
+      const order = orders.find(o => o.id === orderId);
+      if (!order) return;
+      if (cart.length > 0 && !confirm('目前右邊購物車還有未結帳的品項，確定要覆蓋成這筆訂單來修改嗎？')) {
+        return;
+      }
+      if (!confirm('確定要作廢這筆舊單，並把品項帶回購物車重新編輯嗎？')) {
+        return;
+      }
+      order.status = 'voided';
+      const nowTime = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
+      order.note = order.note ? `${order.note}・${nowTime}改單作廢` : `${nowTime}改單作廢`;
+
+      cart = order.items.map(i => ({ ...i }));
+      partnerDiscountApplied = Boolean(order.partnerDiscount);
+      customAdjustment = order.customAdjustment ? { ...order.customAdjustment } : null;
+
+      saveData();
+      renderCart();
+      renderPending();
+      updateTopStats();
+      closeModal('statsModal');
+    }
+
+    function voidOrder(orderId) {
+      if (!confirm('確定要作廢這筆訂單嗎？')) return;
+      const order = orders.find(o => o.id === orderId);
+      if (!order) return;
+      order.status = 'voided';
+      saveData();
+      renderPending();
+      updateTopStats();
+      if (!document.getElementById('statsModal').classList.contains('hidden')) {
+        openStatsModal();
+      }
+    }
+
+    function renderPending() {
+      const pendingOrders = orders.filter(o => o.status === 'pending');
+      document.getElementById('pendingBadge').textContent = `${pendingOrders.length} 單`;
+      const list = document.getElementById('pendingList');
+      if (pendingOrders.length === 0) {
+        list.innerHTML = '<div class="text-sm text-stone-400">目前沒有待付款的訂單</div>';
+        return;
+      }
+      list.innerHTML = pendingOrders.map(o => {
+        const summary = o.items.map(i => `${i.name}x${i.qty}`).join('、');
+        return `
+          <div class="bg-orange-50 border border-orange-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-stone-800">${o.time}｜${summary}</div>
+              <div class="text-xs text-orange-700 font-bold">待收 $${o.total} ${o.note ? `(${o.note})` : ''}</div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="settlePending('${o.id}', 'cash')" class="text-xs bg-amber-700 text-white px-2.5 py-1.5 rounded-lg font-bold">現金已付</button>
+              <button onclick="settlePending('${o.id}', 'linepay')" class="text-xs bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg font-bold">LINE已付</button>
+              <button onclick="editOrder('${o.id}')" class="text-xs bg-sky-100 text-sky-800 border border-sky-200 px-2 py-1.5 rounded-lg font-medium">改單</button>
+              <button onclick="voidOrder('${o.id}')" class="text-xs bg-white text-red-600 border border-red-200 px-2 py-1.5 rounded-lg">作廢</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateTopStats() {
+      const paidOrders = orders.filter(o => o.status === 'paid');
+      const revenue = paidOrders.reduce((s, o) => s + o.total, 0);
+      document.getElementById('statRevenue').textContent = `$${revenue}`;
+      document.getElementById('statCount').textContent = paidOrders.length;
+    }
+
+    function openAddProductModal() {
+      document.getElementById('newProdName').value = '';
+      document.getElementById('newProdPrice').value = '';
+      document.getElementById('newProdChoc').value = '0';
+      document.getElementById('newProdCustard').value = '0';
+      showModal('addProductModal');
+    }
+
+    function addProduct() {
+      const name = document.getElementById('newProdName').value.trim();
+      const price = Number(document.getElementById('newProdPrice').value);
+      const chocG = Number(document.getElementById('newProdChoc').value) || 0;
+      const custard = Number(document.getElementById('newProdCustard').value) || 0;
+      if (!name || isNaN(price) || price < 0) {
+        alert('請輸入品項名稱與正確價格');
+        return;
+      }
+      products.push({
+        id: 'p_' + Date.now(),
+        name,
+        price,
+        chocG,
+        custard,
+        color: 'bg-sky-50 border-sky-300'
+      });
+      saveData();
+      renderProducts();
+      closeModal('addProductModal');
+    }
+
+    function openStatsModal() {
+      const paid = orders.filter(o => o.status === 'paid');
+      const cashTotal = paid.filter(o => o.method === 'cash').reduce((s, o) => s + o.total, 0);
+      const lineTotal = paid.filter(o => o.method === 'linepay').reduce((s, o) => s + o.total, 0);
+      const totalChoc = paid.reduce((s, o) => s + o.items.reduce((is, i) => is + (i.chocG || 0) * i.qty, 0), 0);
+      const totalCustard = paid.reduce((s, o) => s + o.items.reduce((is, i) => is + (i.custard || 0) * i.qty, 0), 0);
+
+      document.getElementById('statsSummary').innerHTML = `
+        <div class="bg-amber-50 p-2.5 rounded-xl border border-amber-200"><div class="text-xs text-stone-500">現金實收</div><div class="font-bold text-base">$${cashTotal}</div></div>
+        <div class="bg-emerald-50 p-2.5 rounded-xl border border-emerald-200"><div class="text-xs text-stone-500">LINE Pay</div><div class="font-bold text-base">$${lineTotal}</div></div>
+        <div class="bg-stone-50 p-2.5 rounded-xl border border-stone-200"><div class="text-xs text-stone-500">巧克力消耗</div><div class="font-bold text-base">${totalChoc} g</div></div>
+        <div class="bg-yellow-50 p-2.5 rounded-xl border border-yellow-200"><div class="text-xs text-stone-500">卡士達消耗</div><div class="font-bold text-base">${totalCustard} 份</div></div>
+      `;
+
+      const list = document.getElementById('orderHistoryList');
+      if (orders.length === 0) {
+        list.innerHTML = '<div class="p-6 text-center text-stone-400">尚無訂單紀錄</div>';
+      } else {
+        list.innerHTML = orders.map(o => {
+          const summary = o.items.map(i => `${i.name}x${i.qty}`).join('、');
+          const statusLabel = o.status === 'paid' ? (o.method === 'cash' ? '現金' : 'LINE Pay') : (o.status === 'pending' ? '待付款' : '已作廢');
+          const cls = o.status === 'voided' ? 'opacity-40 line-through' : '';
+          const switchBtn = o.status === 'paid'
+            ? (o.method === 'cash'
+                ? `<button onclick="switchPaymentMethod('${o.id}', 'linepay')" class="text-xs text-emerald-700 hover:underline">改LINE</button>`
+                : `<button onclick="switchPaymentMethod('${o.id}', 'cash')" class="text-xs text-amber-700 hover:underline">改現金</button>`)
+            : '';
+          return `
+            <div class="p-3 flex flex-wrap items-center justify-between gap-2 ${cls}">
+              <div>
+                <div class="font-bold text-stone-800">${o.time}｜${summary}</div>
+                <div class="text-xs text-stone-500">${statusLabel}${o.note ? `・${o.note}` : ''}</div>
+              </div>
+              <div class="flex items-center gap-2.5">
+                <div class="font-bold text-stone-800">$${o.total}</div>
+                ${o.status !== 'voided' ? `
+                  ${switchBtn}
+                  <button onclick="editOrder('${o.id}')" class="text-xs text-sky-700 hover:underline font-medium">改單</button>
+                  <button onclick="voidOrder('${o.id}')" class="text-xs text-red-500 hover:underline">作廢</button>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      showModal('statsModal');
+    }
+
+    function exportCSV() {
+      const headers = ['單號', '時間', '狀態', '付款方式', '品項明細', '原價', '折抵', '實收', '備註'];
+      const rows = orders.map(o => [
+        o.id,
+        o.time,
+        o.status === 'paid' ? '已結帳' : (o.status === 'pending' ? '未結帳' : '已作廢'),
+        o.method === 'cash' ? '現金' : (o.method === 'linepay' ? 'LINE Pay' : '未付'),
+        o.items.map(i => `${i.name}x${i.qty}`).join(' / '),
+        o.subtotal,
+        o.discount,
+        o.total,
+        o.note || ''
+      ]);
+      const csvContent = '\uFEFF' + [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `精神食光研究室_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function resetTodayData() {
+      if (!confirm('確定要清除今日所有訂單紀錄嗎？（建議先匯出 CSV 備份）')) return;
+      orders = [];
+      saveData();
+      renderPending();
+      updateTopStats();
+      openStatsModal();
+    }
+
+    function showModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    init();
+  </script>
+</body>
+</html>
