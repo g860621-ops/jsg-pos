@@ -91,16 +91,11 @@
               class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100">
               任2份折 $5
             </button>
-            <button id="btnDrinkComboDiscount" onclick="toggleDrinkComboDiscount()"
-              class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100">
-              蛋糕＋飲品折 $5
-            </button>
             <button onclick="openCustomPriceModal()"
               class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-stone-300 text-stone-700 hover:bg-stone-100">
               臨時改價 / 出清
             </button>
           </div>
-          <div id="comboHint" class="text-xs text-amber-800 font-medium hidden"></div>
           <div id="discountInfo" class="text-xs text-emerald-700 font-medium hidden"></div>
         </div>
 
@@ -255,7 +250,6 @@
     let cart = [];
     let partnerDiscountApplied = false;
     let combo2DiscountApplied = false;
-    let drinkComboDiscountApplied = false;
     let customAdjustment = null;
 
     function loadProducts() {
@@ -267,7 +261,6 @@
       return saved;
     }
 
-    // 確保每筆舊訂單都有固定不變的流水號（依建立時間順序補齊）
     function normalizeOrders(list) {
       if (!Array.isArray(list)) return [];
       const sorted = [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -296,7 +289,7 @@
     }
 
     function init() {
-      saveData(); // 把補齊後的固定單號存下來
+      saveData();
       const now = new Date();
       document.getElementById('todayDate').textContent = now.toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
       renderProducts();
@@ -345,21 +338,19 @@
       if (partnerDiscountApplied && !cart.some(i => i.id === 'orig')) partnerDiscountApplied = false;
       const totalQty = cart.reduce((s, i) => s + i.qty, 0);
       if (combo2DiscountApplied && totalQty < 2) combo2DiscountApplied = false;
-      if (drinkComboDiscountApplied && !hasCakeAndDrink()) drinkComboDiscountApplied = false;
       renderCart();
     }
 
-    function hasCakeAndDrink() {
-      const hasCake = cart.some(i => inferCategory(i) === 'cake' && i.qty > 0);
-      const hasDrink = cart.some(i => inferCategory(i) === 'drink' && i.qty > 0);
-      return hasCake && hasDrink;
+    function getAutoDrinkComboPairs() {
+      const cakeQty = cart.filter(i => inferCategory(i) === 'cake').reduce((s, i) => s + i.qty, 0);
+      const drinkQty = cart.filter(i => inferCategory(i) === 'drink').reduce((s, i) => s + i.qty, 0);
+      return Math.min(cakeQty, drinkQty);
     }
 
     function clearCart() {
       cart = [];
       partnerDiscountApplied = false;
       combo2DiscountApplied = false;
-      drinkComboDiscountApplied = false;
       customAdjustment = null;
       document.getElementById('orderNoteInput').value = '';
       renderCart();
@@ -382,15 +373,6 @@
         return;
       }
       combo2DiscountApplied = !combo2DiscountApplied;
-      renderCart();
-    }
-
-    function toggleDrinkComboDiscount() {
-      if (!drinkComboDiscountApplied && !hasCakeAndDrink()) {
-        alert('這筆訂單需同時包含「任一口味雞蛋糕」與「任一杯飲料」才能套用「蛋糕＋飲品折 $5」。');
-        return;
-      }
-      drinkComboDiscountApplied = !drinkComboDiscountApplied;
       renderCart();
     }
 
@@ -429,6 +411,13 @@
       let discount = 0;
       const discountNotes = [];
 
+      const comboPairs = getAutoDrinkComboPairs();
+      if (comboPairs > 0) {
+        const comboOff = comboPairs * 5;
+        discount += comboOff;
+        discountNotes.push(`蛋糕+飲品自動折$${comboOff}（${comboPairs}組）`);
+      }
+
       if (partnerDiscountApplied && cart.some(i => i.id === 'orig')) {
         discount += 5;
         discountNotes.push('特約商家(原味-5)');
@@ -436,10 +425,6 @@
       if (combo2DiscountApplied && cart.reduce((s, i) => s + i.qty, 0) >= 2) {
         discount += 5;
         discountNotes.push('任2份(-5)');
-      }
-      if (drinkComboDiscountApplied && hasCakeAndDrink()) {
-        discount += 5;
-        discountNotes.push('蛋糕+飲品(-5)');
       }
       if (customAdjustment) {
         if (customAdjustment.mode === 'discount') {
@@ -497,15 +482,6 @@
       };
       setBtnStyle('btnPartnerDiscount', partnerDiscountApplied);
       setBtnStyle('btnCombo2Discount', combo2DiscountApplied);
-      setBtnStyle('btnDrinkComboDiscount', drinkComboDiscountApplied);
-
-      const hint = document.getElementById('comboHint');
-      if (!drinkComboDiscountApplied && hasCakeAndDrink()) {
-        hint.textContent = '提示：已有雞蛋糕＋飲料，點上方「蛋糕＋飲品折 $5」即可折抵！';
-        hint.classList.remove('hidden');
-      } else {
-        hint.classList.add('hidden');
-      }
 
       const info = document.getElementById('discountInfo');
       if (discountNote) {
@@ -529,7 +505,7 @@
 
       const order = {
         id: 'ORD-' + now.getTime().toString().slice(-6),
-        ticketNo, // 永久固定不變的單號
+        ticketNo,
         createdAt: now.getTime(),
         time: now.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }),
         items: cart.map(i => ({ ...i })),
@@ -542,7 +518,6 @@
         made: false,
         partnerDiscount: partnerDiscountApplied,
         combo2Discount: combo2DiscountApplied,
-        drinkComboDiscount: drinkComboDiscountApplied,
         customAdjustment: customAdjustment ? { ...customAdjustment } : null
       };
       orders.unshift(order);
@@ -605,7 +580,6 @@
       cart = order.items.map(i => ({ ...i }));
       partnerDiscountApplied = Boolean(order.partnerDiscount);
       combo2DiscountApplied = Boolean(order.combo2Discount);
-      drinkComboDiscountApplied = Boolean(order.drinkComboDiscount);
       customAdjustment = order.customAdjustment ? { ...order.customAdjustment } : null;
       document.getElementById('orderNoteInput').value = order.note || '';
 
