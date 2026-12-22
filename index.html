@@ -25,7 +25,7 @@
           已收單：<span class="font-bold" id="statCount">0</span> 單
         </div>
         <button onclick="openStatsModal()" class="bg-amber-600 hover:bg-amber-500 px-3 py-1.5 rounded-lg font-medium transition">
-          帳目 / 匯出
+          帳目 / 結算匯出
         </button>
       </div>
     </div>
@@ -64,13 +64,20 @@
     <section class="lg:col-span-5">
       <div class="bg-white rounded-2xl shadow-sm border border-amber-200 p-4 sticky top-20">
         <div class="flex items-center justify-between mb-3">
-          <h2 class="font-bold text-stone-700">當前點單</h2>
+          <h2 class="font-bold text-stone-700">當前點單 <span class="text-xs font-normal text-amber-700" id="nextTicketPreview"></span></h2>
           <button onclick="clearCart()" class="text-xs text-stone-500 hover:text-red-600">清空</button>
         </div>
 
         <!-- 購物車明細 -->
-        <div id="cartItems" class="min-h-[120px] max-h-[260px] overflow-y-auto divide-y divide-stone-100 mb-3">
+        <div id="cartItems" class="min-h-[110px] max-h-[240px] overflow-y-auto divide-y divide-stone-100 mb-3">
           <p class="text-sm text-stone-400 py-8 text-center">請點擊左側品項開始點餐</p>
+        </div>
+
+        <!-- 單筆彈性備註 -->
+        <div class="mb-3">
+          <label class="block text-xs text-stone-600 mb-1">本單備註（選填）</label>
+          <input id="orderNoteInput" type="text" placeholder="例如：少冰、先烤原味、特約證件已看"
+            class="w-full text-sm border border-stone-300 rounded-xl px-3 py-2 focus:outline-none focus:border-amber-600" />
         </div>
 
         <!-- 優惠與臨時變價 -->
@@ -80,11 +87,20 @@
               class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100">
               特約商家（原味折 $5）
             </button>
+            <button id="btnCombo2Discount" onclick="toggleCombo2Discount()"
+              class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100">
+              任2份折 $5
+            </button>
+            <button id="btnDrinkComboDiscount" onclick="toggleDrinkComboDiscount()"
+              class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100">
+              蛋糕＋飲品折 $5
+            </button>
             <button onclick="openCustomPriceModal()"
               class="text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-stone-300 text-stone-700 hover:bg-stone-100">
               臨時改價 / 出清
             </button>
           </div>
+          <div id="comboHint" class="text-xs text-amber-800 hidden"></div>
           <div id="discountInfo" class="text-xs text-emerald-700 font-medium hidden"></div>
         </div>
 
@@ -158,7 +174,15 @@
       <div class="space-y-3 text-sm">
         <div>
           <label class="block text-stone-600 mb-1">品項名稱</label>
-          <input id="newProdName" type="text" placeholder="例如：古早味紅茶" class="w-full border rounded-lg px-3 py-2" />
+          <input id="newProdName" type="text" placeholder="例如：紅茶、綠茶" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-stone-600 mb-1">類別</label>
+          <select id="newProdCategory" class="w-full border rounded-lg px-3 py-2">
+            <option value="cake">雞蛋糕</option>
+            <option value="drink">飲料</option>
+            <option value="other">其他</option>
+          </select>
         </div>
         <div>
           <label class="block text-stone-600 mb-1">售價（元）</label>
@@ -182,22 +206,29 @@
     </div>
   </div>
 
-  <!-- 帳目與匯出 Modal -->
+  <!-- 帳目與最終結算匯出 Modal -->
   <div id="statsModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col p-5 shadow-xl">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[88vh] flex flex-col p-5 shadow-xl">
       <div class="flex items-center justify-between mb-3">
-        <h3 class="font-bold text-lg text-stone-800">今日帳目與耗材統計</h3>
+        <h3 class="font-bold text-lg text-stone-800">今日帳目與最終結算</h3>
         <button onclick="closeModal('statsModal')" class="text-stone-500 hover:text-stone-800 text-xl leading-none">×</button>
       </div>
-      <div id="statsSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 text-sm"></div>
+      <div id="statsSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 text-sm"></div>
+
+      <!-- 最終結算：今日各品項賣幾份 -->
+      <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3">
+        <div class="text-xs font-bold text-amber-900 mb-2">今日最終結算（各品項賣出份數・不含作廢）</div>
+        <div id="itemSettlementList" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm"></div>
+      </div>
+
       <div class="flex-1 overflow-y-auto border rounded-xl divide-y text-sm mb-4" id="orderHistoryList"></div>
       <div class="flex flex-wrap gap-2 justify-between items-center">
         <button onclick="resetTodayData()" class="px-3 py-2 text-xs text-red-600 hover:bg-red-50 rounded-lg border border-red-200">
           清除今日紀錄
         </button>
         <div class="flex gap-2">
-          <button onclick="exportCSV()" class="px-4 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg">
-            匯出 CSV（Excel 可開）
+          <button onclick="exportItemsCSV()" class="px-4 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg">
+            匯出品項銷量 CSV
           </button>
           <button onclick="closeModal('statsModal')" class="px-4 py-2 text-sm bg-stone-100 rounded-lg">關閉</button>
         </div>
@@ -207,26 +238,48 @@
 
   <script>
     const STORAGE_KEYS = {
-      products: 'jsg_pos_products_v2',
+      products: 'jsg_pos_products_v3',
       orders: 'jsg_pos_orders_v2'
     };
 
     const DEFAULT_PRODUCTS = [
-      { id: 'orig', name: '原味', price: 50, chocG: 0, custard: 0, color: 'bg-amber-50 border-amber-300' },
-      { id: 'choc', name: '巧克力', price: 65, chocG: 40, custard: 0, color: 'bg-stone-100 border-stone-400' },
-      { id: 'custard', name: '卡士達', price: 65, chocG: 0, custard: 1, color: 'bg-yellow-50 border-yellow-400' },
-      { id: 'mix', name: '綜合', price: 65, chocG: 20, custard: 0.5, color: 'bg-orange-50 border-orange-400' }
+      { id: 'orig', name: '原味', category: 'cake', price: 50, chocG: 0, custard: 0, color: 'bg-amber-50 border-amber-300' },
+      { id: 'choc', name: '巧克力', category: 'cake', price: 65, chocG: 40, custard: 0, color: 'bg-stone-100 border-stone-400' },
+      { id: 'custard', name: '卡士達', category: 'cake', price: 65, chocG: 0, custard: 1, color: 'bg-yellow-50 border-yellow-400' },
+      { id: 'mix', name: '綜合', category: 'cake', price: 65, chocG: 20, custard: 0.5, color: 'bg-orange-50 border-orange-400' },
+      { id: 'wintermelon', name: '冬瓜茶', category: 'drink', price: 30, chocG: 0, custard: 0, color: 'bg-teal-50 border-teal-300' }
     ];
 
-    let products = JSON.parse(localStorage.getItem(STORAGE_KEYS.products)) || DEFAULT_PRODUCTS;
+    let products = loadProducts();
     let orders = JSON.parse(localStorage.getItem(STORAGE_KEYS.orders)) || [];
     let cart = [];
     let partnerDiscountApplied = false;
+    let combo2DiscountApplied = false;
+    let drinkComboDiscountApplied = false;
     let customAdjustment = null;
+
+    function loadProducts() {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.products));
+      if (!saved || !Array.isArray(saved) || saved.length === 0) return DEFAULT_PRODUCTS;
+      // 確保冬瓜茶存在且不影響既有品項
+      if (!saved.some(p => p.id === 'wintermelon' || p.name === '冬瓜茶')) {
+        saved.push(DEFAULT_PRODUCTS.find(p => p.id === 'wintermelon'));
+      }
+      return saved;
+    }
 
     function saveData() {
       localStorage.setItem(STORAGE_KEYS.products, JSON.stringify(products));
       localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+    }
+
+    function getNextTicketNumber() {
+      const maxNum = orders.reduce((max, o) => Math.max(max, Number(o.ticketNo) || 0), 0);
+      return maxNum + 1;
+    }
+
+    function formatTicket(num) {
+      return '#' + String(num || 1).padStart(2, '0');
     }
 
     function init() {
@@ -256,7 +309,7 @@
       if (existing) {
         existing.qty += 1;
       } else {
-        cart.push({ ...prod, qty: 1 });
+        cart.push({ ...prod, category: prod.category || (prod.name.includes('茶') || prod.name.includes('飲') ? 'drink' : 'cake'), qty: 1 });
       }
       renderCart();
     }
@@ -266,16 +319,26 @@
       if (idx === -1) return;
       cart[idx].qty += delta;
       if (cart[idx].qty <= 0) cart.splice(idx, 1);
-      if (partnerDiscountApplied && !cart.some(i => i.id === 'orig')) {
-        partnerDiscountApplied = false;
-      }
+      if (partnerDiscountApplied && !cart.some(i => i.id === 'orig')) partnerDiscountApplied = false;
+      const totalQty = cart.reduce((s, i) => s + i.qty, 0);
+      if (combo2DiscountApplied && totalQty < 2) combo2DiscountApplied = false;
+      if (drinkComboDiscountApplied && !hasCakeAndDrink()) drinkComboDiscountApplied = false;
       renderCart();
+    }
+
+    function hasCakeAndDrink() {
+      const hasCake = cart.some(i => (i.category || 'cake') === 'cake' && i.qty > 0);
+      const hasDrink = cart.some(i => i.category === 'drink' && i.qty > 0);
+      return hasCake && hasDrink;
     }
 
     function clearCart() {
       cart = [];
       partnerDiscountApplied = false;
+      combo2DiscountApplied = false;
+      drinkComboDiscountApplied = false;
       customAdjustment = null;
+      document.getElementById('orderNoteInput').value = '';
       renderCart();
     }
 
@@ -286,6 +349,25 @@
         return;
       }
       partnerDiscountApplied = !partnerDiscountApplied;
+      renderCart();
+    }
+
+    function toggleCombo2Discount() {
+      const totalQty = cart.reduce((s, i) => s + i.qty, 0);
+      if (!combo2DiscountApplied && totalQty < 2) {
+        alert('這筆訂單需滿 2 份才能套用「任2份折 $5」。');
+        return;
+      }
+      combo2DiscountApplied = !combo2DiscountApplied;
+      renderCart();
+    }
+
+    function toggleDrinkComboDiscount() {
+      if (!drinkComboDiscountApplied && !hasCakeAndDrink()) {
+        alert('這筆訂單需同時包含「雞蛋糕」與「飲料」（例如冬瓜茶）才能套用「蛋糕＋飲品折 $5」。');
+        return;
+      }
+      drinkComboDiscountApplied = !drinkComboDiscountApplied;
       renderCart();
     }
 
@@ -322,28 +404,37 @@
     function calculateTotals() {
       const subtotal = cart.reduce((sum, i) => sum + i.price * i.qty, 0);
       let discount = 0;
-      const notes = [];
+      const discountNotes = [];
 
       if (partnerDiscountApplied && cart.some(i => i.id === 'orig')) {
         discount += 5;
-        notes.push('特約商家(原味-5)');
+        discountNotes.push('特約商家(原味-5)');
       }
-
+      if (combo2DiscountApplied && cart.reduce((s, i) => s + i.qty, 0) >= 2) {
+        discount += 5;
+        discountNotes.push('任2份(-5)');
+      }
+      if (drinkComboDiscountApplied && hasCakeAndDrink()) {
+        discount += 5;
+        discountNotes.push('蛋糕+飲品(-5)');
+      }
       if (customAdjustment) {
         if (customAdjustment.mode === 'discount') {
           discount += customAdjustment.amount;
-          notes.push(`${customAdjustment.reason}(-${customAdjustment.amount})`);
+          discountNotes.push(`${customAdjustment.reason}(-${customAdjustment.amount})`);
         } else if (customAdjustment.mode === 'override') {
           discount = subtotal - customAdjustment.amount;
-          notes.push(`${customAdjustment.reason}(改價$${customAdjustment.amount})`);
+          discountNotes.push(`${customAdjustment.reason}(改價$${customAdjustment.amount})`);
         }
       }
 
       const total = Math.max(0, subtotal - discount);
-      return { subtotal, discount: subtotal - total, total, note: notes.join('、') };
+      return { subtotal, discount: subtotal - total, total, discountNote: discountNotes.join('、') };
     }
 
     function renderCart() {
+      document.getElementById('nextTicketPreview').textContent = `（下一號 ${formatTicket(getNextTicketNumber())}）`;
+
       const container = document.getElementById('cartItems');
       if (cart.length === 0) {
         container.innerHTML = '<p class="text-sm text-stone-400 py-8 text-center">請點擊左側品項開始點餐</p>';
@@ -364,7 +455,7 @@
         `).join('');
       }
 
-      const { subtotal, discount, total, note } = calculateTotals();
+      const { subtotal, discount, total, discountNote } = calculateTotals();
       document.getElementById('cartSubtotal').textContent = `$${subtotal}`;
       document.getElementById('cartTotal').textContent = `$${total}`;
       const discountRow = document.getElementById('cartDiscountRow');
@@ -375,16 +466,27 @@
         discountRow.classList.add('hidden');
       }
 
-      const btnPartner = document.getElementById('btnPartnerDiscount');
-      if (partnerDiscountApplied) {
-        btnPartner.className = 'text-xs px-3 py-1.5 rounded-lg border font-bold transition bg-emerald-600 border-emerald-700 text-white';
+      const setBtnStyle = (id, active) => {
+        const el = document.getElementById(id);
+        el.className = active
+          ? 'text-xs px-3 py-1.5 rounded-lg border font-bold transition bg-emerald-600 border-emerald-700 text-white'
+          : 'text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100';
+      };
+      setBtnStyle('btnPartnerDiscount', partnerDiscountApplied);
+      setBtnStyle('btnCombo2Discount', combo2DiscountApplied);
+      setBtnStyle('btnDrinkComboDiscount', drinkComboDiscountApplied);
+
+      const hint = document.getElementById('comboHint');
+      if (!drinkComboDiscountApplied && hasCakeAndDrink()) {
+        hint.textContent = '提示：偵測到雞蛋糕＋飲料，可點「蛋糕＋飲品折 $5」。';
+        hint.classList.remove('hidden');
       } else {
-        btnPartner.className = 'text-xs px-3 py-1.5 rounded-lg border font-medium transition bg-white border-amber-300 text-amber-800 hover:bg-amber-100';
+        hint.classList.add('hidden');
       }
 
       const info = document.getElementById('discountInfo');
-      if (note) {
-        info.textContent = `已套用：${note}`;
+      if (discountNote) {
+        info.textContent = `已套用：${discountNote}`;
         info.classList.remove('hidden');
       } else {
         info.classList.add('hidden');
@@ -396,21 +498,28 @@
         alert('購物車是空的！');
         return;
       }
-      const { subtotal, discount, total, note } = calculateTotals();
+      const { subtotal, discount, total, discountNote } = calculateTotals();
+      const manualNote = document.getElementById('orderNoteInput').value.trim();
+      const combinedNote = [discountNote, manualNote].filter(Boolean).join('・');
       const now = new Date();
+      const ticketNo = getNextTicketNumber();
+
       const order = {
         id: 'ORD-' + now.getTime().toString().slice(-6),
+        ticketNo,
         createdAt: now.getTime(),
         time: now.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }),
         items: cart.map(i => ({ ...i })),
         subtotal,
         discount,
         total,
-        note,
-        status, // 'paid' | 'pending' | 'voided'
-        method, // 'cash' | 'linepay' | 'unpaid'
-        made: false, // 尚未製作完成，會停留在出餐看板
+        note: combinedNote,
+        status,
+        method,
+        made: false,
         partnerDiscount: partnerDiscountApplied,
+        combo2Discount: combo2DiscountApplied,
+        drinkComboDiscount: drinkComboDiscountApplied,
         customAdjustment: customAdjustment ? { ...customAdjustment } : null
       };
       orders.unshift(order);
@@ -420,13 +529,8 @@
       updateTopStats();
     }
 
-    function checkout(method) {
-      createOrder('paid', method);
-    }
-
-    function saveAsPending() {
-      createOrder('pending', 'unpaid');
-    }
+    function checkout(method) { createOrder('paid', method); }
+    function saveAsPending() { createOrder('pending', 'unpaid'); }
 
     function settlePending(orderId, method) {
       const order = orders.find(o => o.id === orderId);
@@ -457,24 +561,19 @@
       const nowTime = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
       const label = newMethod === 'cash' ? '現金' : 'LINE Pay';
       order.method = newMethod;
-      order.note = order.note ? `${order.note}・已於${nowTime}改${label}` : `已於${nowTime}改${label}`;
+      order.note = order.note ? `${order.note}・${nowTime}改${label}` : `${nowTime}改${label}`;
       saveData();
       renderQueue();
       updateTopStats();
-      if (!document.getElementById('statsModal').classList.contains('hidden')) {
-        openStatsModal();
-      }
+      if (!document.getElementById('statsModal').classList.contains('hidden')) openStatsModal();
     }
 
     function editOrder(orderId) {
       const order = orders.find(o => o.id === orderId);
       if (!order) return;
-      if (cart.length > 0 && !confirm('目前右邊購物車還有未結帳的品項，確定要覆蓋成這筆訂單來修改嗎？')) {
-        return;
-      }
-      if (!confirm('確定要作廢這筆舊單，並把品項帶回購物車重新編輯嗎？')) {
-        return;
-      }
+      if (cart.length > 0 && !confirm('目前右邊購物車還有未結帳的品項，確定要覆蓋成這筆訂單來修改嗎？')) return;
+      if (!confirm(`確定要作廢 ${formatTicket(order.ticketNo)} 並把品項帶回購物車重新編輯嗎？`)) return;
+
       order.status = 'voided';
       order.made = true;
       const nowTime = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
@@ -482,7 +581,10 @@
 
       cart = order.items.map(i => ({ ...i }));
       partnerDiscountApplied = Boolean(order.partnerDiscount);
+      combo2DiscountApplied = Boolean(order.combo2Discount);
+      drinkComboDiscountApplied = Boolean(order.drinkComboDiscount);
       customAdjustment = order.customAdjustment ? { ...order.customAdjustment } : null;
+      document.getElementById('orderNoteInput').value = order.note || '';
 
       saveData();
       renderCart();
@@ -500,13 +602,10 @@
       saveData();
       renderQueue();
       updateTopStats();
-      if (!document.getElementById('statsModal').classList.contains('hidden')) {
-        openStatsModal();
-      }
+      if (!document.getElementById('statsModal').classList.contains('hidden')) openStatsModal();
     }
 
     function renderQueue() {
-      // 尚未作廢且尚未製作完成的訂單，依時間「由早到晚」排序
       const queueOrders = orders
         .filter(o => o.status !== 'voided' && !o.made)
         .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -517,7 +616,7 @@
         list.innerHTML = '<div class="text-sm text-stone-400 py-4 text-center">目前沒有待製作的訂單</div>';
         return;
       }
-      list.innerHTML = queueOrders.map((o, idx) => {
+      list.innerHTML = queueOrders.map(o => {
         const summary = o.items.map(i => `${i.name} × ${i.qty}`).join('、');
         const isPending = o.status === 'pending';
         const cardStyle = isPending
@@ -533,7 +632,7 @@
           <div class="${cardStyle} border-2 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="flex items-center gap-2 mb-0.5">
-                <span class="text-xs font-bold text-stone-500">#${idx + 1}</span>
+                <span class="text-base font-extrabold text-amber-900">${formatTicket(o.ticketNo)}</span>
                 <span class="text-xs text-stone-600 font-medium">${o.time}</span>
                 ${badge}
               </div>
@@ -568,6 +667,7 @@
 
     function openAddProductModal() {
       document.getElementById('newProdName').value = '';
+      document.getElementById('newProdCategory').value = 'cake';
       document.getElementById('newProdPrice').value = '';
       document.getElementById('newProdChoc').value = '0';
       document.getElementById('newProdCustard').value = '0';
@@ -576,6 +676,7 @@
 
     function addProduct() {
       const name = document.getElementById('newProdName').value.trim();
+      const category = document.getElementById('newProdCategory').value;
       const price = Number(document.getElementById('newProdPrice').value);
       const chocG = Number(document.getElementById('newProdChoc').value) || 0;
       const custard = Number(document.getElementById('newProdCustard').value) || 0;
@@ -586,14 +687,28 @@
       products.push({
         id: 'p_' + Date.now(),
         name,
+        category,
         price,
         chocG,
         custard,
-        color: 'bg-sky-50 border-sky-300'
+        color: category === 'drink' ? 'bg-teal-50 border-teal-300' : 'bg-sky-50 border-sky-300'
       });
       saveData();
       renderProducts();
       closeModal('addProductModal');
+    }
+
+    function getItemSalesMap() {
+      const map = new Map();
+      products.forEach(p => map.set(p.name, 0));
+      orders
+        .filter(o => o.status === 'paid')
+        .forEach(o => {
+          o.items.forEach(i => {
+            map.set(i.name, (map.get(i.name) || 0) + (i.qty || 0));
+          });
+        });
+      return map;
     }
 
     function openStatsModal() {
@@ -609,6 +724,14 @@
         <div class="bg-stone-50 p-2.5 rounded-xl border border-stone-200"><div class="text-xs text-stone-500">巧克力消耗</div><div class="font-bold text-base">${totalChoc} g</div></div>
         <div class="bg-yellow-50 p-2.5 rounded-xl border border-yellow-200"><div class="text-xs text-stone-500">卡士達消耗</div><div class="font-bold text-base">${totalCustard} 份</div></div>
       `;
+
+      const salesMap = getItemSalesMap();
+      document.getElementById('itemSettlementList').innerHTML = Array.from(salesMap.entries()).map(([name, qty]) => `
+        <div class="bg-white border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between">
+          <span class="font-medium text-stone-700">${name}</span>
+          <span class="font-bold text-amber-900">${qty} 份</span>
+        </div>
+      `).join('');
 
       const list = document.getElementById('orderHistoryList');
       if (orders.length === 0) {
@@ -627,7 +750,7 @@
           return `
             <div class="p-3 flex flex-wrap items-center justify-between gap-2 ${cls}">
               <div>
-                <div class="font-bold text-stone-800">${o.time}｜${summary}</div>
+                <div class="font-bold text-stone-800">${formatTicket(o.ticketNo)} ${o.time}｜${summary}</div>
                 <div class="text-xs text-stone-500">${payText}${madeText}${o.note ? `・${o.note}` : ''}</div>
               </div>
               <div class="flex items-center gap-2.5">
@@ -645,34 +768,25 @@
       showModal('statsModal');
     }
 
-    function exportCSV() {
-      const headers = ['單號', '時間', '出餐狀態', '付款狀態', '付款方式', '品項明細', '原價', '折抵', '實收', '備註'];
-      const rows = orders.map(o => [
-        o.id,
-        o.time,
-        o.status === 'voided' ? '已作廢' : (o.made ? '已出餐' : '待製作'),
-        o.status === 'paid' ? '已結帳' : (o.status === 'pending' ? '未結帳' : '已作廢'),
-        o.method === 'cash' ? '現金' : (o.method === 'linepay' ? 'LINE Pay' : '未付'),
-        o.items.map(i => `${i.name}x${i.qty}`).join(' / '),
-        o.subtotal,
-        o.discount,
-        o.total,
-        o.note || ''
-      ]);
+    function exportItemsCSV() {
+      const salesMap = getItemSalesMap();
+      const headers = ['品項', '賣出份數'];
+      const rows = Array.from(salesMap.entries()).map(([name, qty]) => [name, qty]);
       const csvContent = '\uFEFF' + [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `精神食光研究室_${new Date().toISOString().slice(0,10)}.csv`;
+      a.download = `精神食光研究室_品項銷量_${new Date().toISOString().slice(0,10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     }
 
     function resetTodayData() {
-      if (!confirm('確定要清除今日所有訂單紀錄嗎？（建議先匯出 CSV 備份）')) return;
+      if (!confirm('確定要清除今日所有訂單紀錄嗎？（建議先匯出品項銷量 CSV 備份）')) return;
       orders = [];
       saveData();
+      renderCart();
       renderQueue();
       updateTopStats();
       openStatsModal();
