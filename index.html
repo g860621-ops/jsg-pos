@@ -45,11 +45,11 @@
         <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
       </div>
 
-      <!-- 出餐看板（依時間由先到後排序） -->
+      <!-- 出餐看板（依時間由先到後排序，但單號固定不變） -->
       <div class="bg-white rounded-2xl shadow-sm border border-amber-300 p-4">
         <div class="flex items-center justify-between mb-3">
           <h2 class="font-bold text-amber-900 flex items-center gap-2">
-            待製作 / 待出餐看板（依時間順序）
+            待製作 / 待出餐看板（固定單號）
             <span id="queueBadge" class="bg-amber-100 text-amber-900 text-xs px-2 py-0.5 rounded-full">0 單</span>
           </h2>
           <span class="text-xs text-stone-400">做好按「製作完成」即收進帳目</span>
@@ -64,7 +64,7 @@
     <section class="lg:col-span-5">
       <div class="bg-white rounded-2xl shadow-sm border border-amber-200 p-4 sticky top-20">
         <div class="flex items-center justify-between mb-3">
-          <h2 class="font-bold text-stone-700">當前點單 <span class="text-xs font-normal text-amber-700" id="nextTicketPreview"></span></h2>
+          <h2 class="font-bold text-stone-700">當前點單 <span class="text-xs font-bold text-amber-700" id="nextTicketPreview"></span></h2>
           <button onclick="clearCart()" class="text-xs text-stone-500 hover:text-red-600">清空</button>
         </div>
 
@@ -100,7 +100,7 @@
               臨時改價 / 出清
             </button>
           </div>
-          <div id="comboHint" class="text-xs text-amber-800 hidden"></div>
+          <div id="comboHint" class="text-xs text-amber-800 font-medium hidden"></div>
           <div id="discountInfo" class="text-xs text-emerald-700 font-medium hidden"></div>
         </div>
 
@@ -217,7 +217,7 @@
 
       <!-- 最終結算：今日各品項賣幾份 -->
       <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3">
-        <div class="text-xs font-bold text-amber-900 mb-2">今日最終結算（各品項賣出份數・不含作廢）</div>
+        <div class="text-xs font-bold text-amber-900 mb-2">今日各品項統計（賣出份數・不含作廢）</div>
         <div id="itemSettlementList" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm"></div>
       </div>
 
@@ -251,7 +251,7 @@
     ];
 
     let products = loadProducts();
-    let orders = JSON.parse(localStorage.getItem(STORAGE_KEYS.orders)) || [];
+    let orders = normalizeOrders(JSON.parse(localStorage.getItem(STORAGE_KEYS.orders)) || []);
     let cart = [];
     let partnerDiscountApplied = false;
     let combo2DiscountApplied = false;
@@ -261,11 +261,24 @@
     function loadProducts() {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.products));
       if (!saved || !Array.isArray(saved) || saved.length === 0) return DEFAULT_PRODUCTS;
-      // 確保冬瓜茶存在且不影響既有品項
       if (!saved.some(p => p.id === 'wintermelon' || p.name === '冬瓜茶')) {
         saved.push(DEFAULT_PRODUCTS.find(p => p.id === 'wintermelon'));
       }
       return saved;
+    }
+
+    // 確保每筆舊訂單都有固定不變的流水號（依建立時間順序補齊）
+    function normalizeOrders(list) {
+      if (!Array.isArray(list)) return [];
+      const sorted = [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      let maxNo = sorted.reduce((max, o) => Math.max(max, Number(o.ticketNo) || 0), 0);
+      let nextAuto = 1;
+      sorted.forEach(o => {
+        if (!o.ticketNo || Number(o.ticketNo) <= 0) {
+          o.ticketNo = maxNo > 0 ? ++maxNo : nextAuto++;
+        }
+      });
+      return list;
     }
 
     function saveData() {
@@ -283,6 +296,7 @@
     }
 
     function init() {
+      saveData(); // 把補齊後的固定單號存下來
       const now = new Date();
       document.getElementById('todayDate').textContent = now.toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
       renderProducts();
@@ -302,6 +316,15 @@
       `).join('');
     }
 
+    function inferCategory(item) {
+      if (item.category) return item.category;
+      const name = item.name || '';
+      if (name.includes('茶') || name.includes('飲') || name.includes('奶茶') || name.includes('咖啡') || name.includes('汽水')) {
+        return 'drink';
+      }
+      return 'cake';
+    }
+
     function addToCart(productId) {
       const prod = products.find(p => p.id === productId);
       if (!prod) return;
@@ -309,7 +332,7 @@
       if (existing) {
         existing.qty += 1;
       } else {
-        cart.push({ ...prod, category: prod.category || (prod.name.includes('茶') || prod.name.includes('飲') ? 'drink' : 'cake'), qty: 1 });
+        cart.push({ ...prod, category: inferCategory(prod), qty: 1 });
       }
       renderCart();
     }
@@ -327,8 +350,8 @@
     }
 
     function hasCakeAndDrink() {
-      const hasCake = cart.some(i => (i.category || 'cake') === 'cake' && i.qty > 0);
-      const hasDrink = cart.some(i => i.category === 'drink' && i.qty > 0);
+      const hasCake = cart.some(i => inferCategory(i) === 'cake' && i.qty > 0);
+      const hasDrink = cart.some(i => inferCategory(i) === 'drink' && i.qty > 0);
       return hasCake && hasDrink;
     }
 
@@ -364,7 +387,7 @@
 
     function toggleDrinkComboDiscount() {
       if (!drinkComboDiscountApplied && !hasCakeAndDrink()) {
-        alert('這筆訂單需同時包含「雞蛋糕」與「飲料」（例如冬瓜茶）才能套用「蛋糕＋飲品折 $5」。');
+        alert('這筆訂單需同時包含「任一口味雞蛋糕」與「任一杯飲料」才能套用「蛋糕＋飲品折 $5」。');
         return;
       }
       drinkComboDiscountApplied = !drinkComboDiscountApplied;
@@ -478,7 +501,7 @@
 
       const hint = document.getElementById('comboHint');
       if (!drinkComboDiscountApplied && hasCakeAndDrink()) {
-        hint.textContent = '提示：偵測到雞蛋糕＋飲料，可點「蛋糕＋飲品折 $5」。';
+        hint.textContent = '提示：已有雞蛋糕＋飲料，點上方「蛋糕＋飲品折 $5」即可折抵！';
         hint.classList.remove('hidden');
       } else {
         hint.classList.add('hidden');
@@ -506,7 +529,7 @@
 
       const order = {
         id: 'ORD-' + now.getTime().toString().slice(-6),
-        ticketNo,
+        ticketNo, // 永久固定不變的單號
         createdAt: now.getTime(),
         time: now.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }),
         items: cart.map(i => ({ ...i })),
@@ -632,7 +655,7 @@
           <div class="${cardStyle} border-2 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="flex items-center gap-2 mb-0.5">
-                <span class="text-base font-extrabold text-amber-900">${formatTicket(o.ticketNo)}</span>
+                <span class="text-lg font-extrabold text-amber-900">${formatTicket(o.ticketNo)}</span>
                 <span class="text-xs text-stone-600 font-medium">${o.time}</span>
                 ${badge}
               </div>
